@@ -16,12 +16,14 @@ import (
 )
 
 type ServerAPI struct {
-	cfg       *config.Config
-	UserStore *store.UserStore
+	cfg               *config.Config
+	UserStore         *store.UserStore
+	jwtManage         *JwtManage
+	RefreshTokenStore *store.RefeshTokenStore
 }
 
 func New(cfg *config.Config, db *gorm.DB) *ServerAPI {
-	return &ServerAPI{cfg: cfg, UserStore: store.New(db)}
+	return &ServerAPI{cfg: cfg, UserStore: store.New(db), jwtManage: NewJwtManage(cfg), RefreshTokenStore: store.NewRefreshTokenStore(db)}
 }
 
 func (s *ServerAPI) ping(res http.ResponseWriter, req *http.Request) {
@@ -38,6 +40,7 @@ func (s *ServerAPI) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ping", s.ping)
 	mux.HandleFunc("POST /sign-up", s.SignUp)
+	mux.HandleFunc("POST /sign-in", s.SignIn)
 	server := http.Server{
 		Addr:           net.JoinHostPort(s.cfg.HOST, s.cfg.PORT),
 		Handler:        mux,

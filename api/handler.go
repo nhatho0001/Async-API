@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"gorm.io/gorm"
 )
@@ -19,6 +20,77 @@ func (s *SignUp) ValidateValue() bool {
 		return false
 	}
 	return true
+}
+
+type SignInRequest struct {
+	Email    string `json:"Email"`
+	Password string `json:"Password"`
+}
+
+func (s *SignInRequest) ValidateValue() bool {
+	if s.Email == "" || s.Password == "" {
+		return false
+	}
+	return true
+}
+
+type ResponseSignIn struct {
+	StatusAccess bool   `json:"StatusAccess"`
+	Email        string `json:"Email"`
+	AccesToken   string `json:"AccesToken"`
+	RefreshToken string `json:"RefreshToken"`
+}
+
+func (a *ServerAPI) SignIn(w http.ResponseWriter, req *http.Request) {
+	signin_info, err := Decode[*SignInRequest](req)
+	if err != nil {
+		slog.Info(err.Error())
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	user, err := a.UserStore.ByEmail(req.Context(), signin_info.Email)
+
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		slog.Error("Server error!")
+		http.Error(w, "Server error!", http.StatusInternalServerError)
+		return
+	}
+
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		slog.Error("Email not found")
+		http.Error(w, "Email not found", http.StatusNotFound)
+		return
+	}
+
+	if !user.CheckPasswordHash(signin_info.Password, user.HashedPassword) {
+		Encoding[ResponseSignIn](ResponseSignIn{StatusAccess: false}, w, http.StatusBadRequest)
+		return
+	}
+
+	tokenPair, err := a.jwtManage.GenerateJWT(strconv.FormatUint(uint64(user.Id), 10))
+	if err != nil {
+		http.Error(w, "Failt Generate Token", http.StatusNotFound)
+		return
+	}
+	_, err = a.RefreshTokenStore.DeleteUserToken(req.Context(), user.Id)
+	if err != nil {
+		http.Error(w, "Failt when clean Refresh Token!", http.StatusInternalServerError)
+		return
+	}
+	_, err = a.RefreshTokenStore.Create(req.Context(), tokenPair.RefreshToken, user.Id)
+	if err != nil {
+		slog.Info("error : %v", err)
+		http.Error(w, "Failt Store Token to DataBase", http.StatusInternalServerError)
+		return
+	}
+
+	Encoding[ResponseSignIn](ResponseSignIn{
+		StatusAccess: true,
+		AccesToken:   tokenPair.AcessToken.Raw,
+		RefreshToken: tokenPair.RefreshToken.Raw,
+	}, w, http.StatusOK)
+
 }
 
 func (a *ServerAPI) SignUp(w http.ResponseWriter, res *http.Request) {
