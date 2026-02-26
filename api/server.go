@@ -26,21 +26,18 @@ func New(cfg *config.Config, db *gorm.DB) *ServerAPI {
 	return &ServerAPI{cfg: cfg, UserStore: store.New(db), jwtManage: NewJwtManage(cfg), RefreshTokenStore: store.NewRefreshTokenStore(db)}
 }
 
-func (s *ServerAPI) ping(res http.ResponseWriter, req *http.Request) {
-	jwt_manage := NewJwtManage(s.cfg)
-	token_info, err := jwt_manage.GenerateJWT("1")
-	if err != nil {
-		fmt.Printf("Error")
-	}
-	accessToken, err := jwt_manage.Parse(token_info.AcessToken.Raw)
-	fmt.Println(accessToken.Claims.GetExpirationTime())
+func (s *ServerAPI) ping(message string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(message))
+	})
 }
 
 func (s *ServerAPI) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /ping", s.ping)
-	mux.HandleFunc("POST /sign-up", s.SignUp)
-	mux.HandleFunc("POST /sign-in", s.SignIn)
+	authen := NewAuthMiddleware(s.jwtManage, s.RefreshTokenStore)
+	mux.Handle("GET /ping", authen(s.ping("Hello World!")))
+	mux.Handle("POST /sign-up", s.SignUp())
+	mux.Handle("POST /sign-in", s.SignIn())
 	server := http.Server{
 		Addr:           net.JoinHostPort(s.cfg.HOST, s.cfg.PORT),
 		Handler:        mux,
