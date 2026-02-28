@@ -34,7 +34,7 @@ func (s *ServerAPI) ping(message string) http.Handler {
 
 func (s *ServerAPI) Start(ctx context.Context) error {
 	mux := http.NewServeMux()
-	authen := NewAuthMiddleware(s.jwtManage, s.RefreshTokenStore)
+	authen := NewAuthMiddleware(s.jwtManage, s.UserStore)
 	mux.Handle("GET /ping", authen(s.ping("Hello World!")))
 	mux.Handle("POST /sign-up", s.SignUp())
 	mux.Handle("POST /sign-in", s.SignIn())

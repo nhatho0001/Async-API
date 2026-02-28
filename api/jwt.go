@@ -40,11 +40,11 @@ func (j *JwtManage) Parse(tokenString string) (*jwt.Token, error) {
 }
 
 func (j *JwtManage) IsAccesToken(token *jwt.Token) bool {
-	accesToken, ok := token.Claims.(CustomClaims)
+	accesToken, ok := token.Claims.(jwt.MapClaims)
 	if !ok {
 		return false
 	}
-	if accesToken.TokenType == "access" {
+	if accesToken["token_type"] == "access" {
 		return true
 	}
 	return false

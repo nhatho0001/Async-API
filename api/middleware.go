@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,7 +19,11 @@ func (respon ResponseHander) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	respon.Handler.ServeHTTP(w, r)
 }
 
-func NewAuthMiddleware(jwt_manage *JwtManage, refresh_store *store.RefeshTokenStore) func(h http.Handler) http.Handler {
+func NewUserContext(ctx context.Context, user *store.User) context.Context {
+	return context.WithValue(ctx, "user", user)
+}
+
+func NewAuthMiddleware(jwt_manage *JwtManage, user_store *store.UserStore) func(h http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			url := r.URL.Path
@@ -50,11 +56,19 @@ func NewAuthMiddleware(jwt_manage *JwtManage, refresh_store *store.RefeshTokenSt
 				http.Error(w, "The item has expired (current time is after expiration).", http.StatusForbidden)
 				return
 			}
-			if _, err := refresh_store.ByTokenAndUid(r.Context(), uint(uint64Val), parseToken); err != nil {
-				http.Error(w, "Forbidden", http.StatusForbidden)
+			current_user, err := user_store.ById(r.Context(), strconv.FormatUint(uint64Val, 10))
+			if err != nil {
+				slog.Error("Failed to get user by id")
+				http.Error(w, "Account not found", http.StatusNotFound)
 				return
 			}
-			next.ServeHTTP(w, r)
+
+			if !jwt_manage.IsAccesToken(parseToken) {
+				slog.Error("Token is not access token!")
+				http.Error(w, "Forbiden", http.StatusForbidden)
+				return
+			}
+			next.ServeHTTP(w, r.WithContext(NewUserContext(r.Context(), current_user)))
 		})
 	}
 }
