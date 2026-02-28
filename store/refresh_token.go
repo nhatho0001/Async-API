@@ -32,15 +32,24 @@ func (rs *RefeshTokenStore) getBase64FromHashToken(token *jwt.Token) (string, er
 	return base64RefreshToken, nil
 }
 func (rs *RefeshTokenStore) ByTokenAndUid(ctx context.Context, uid uint, token *jwt.Token) (*RefreshTokens, error) {
-	hash_refresh_token, err := rs.getBase64FromHashToken(token)
-	if err != nil {
-		return nil, fmt.Errorf("Hash token is faild! \n Error : %s", err)
-	}
-	refresh_tokens, err := gorm.G[RefreshTokens](rs.db).Where("user_id = ? AND hashed_token = ? ", uid, hash_refresh_token).First(ctx)
+	hash := sha256.Sum256([]byte(token.Raw))
+
+	// var tokens []RefreshTokens
+	tokens, err := gorm.G[RefreshTokens](rs.db).Where("user_id = ?", uid).Find(ctx)
+
 	if err != nil {
 		return nil, err
 	}
-	return &refresh_tokens, nil
+
+	for _, t := range tokens {
+		stored, _ := base64.StdEncoding.DecodeString(t.HashedToken)
+
+		if bcrypt.CompareHashAndPassword(stored, hash[:]) == nil {
+			return &t, nil
+		}
+	}
+
+	return nil, gorm.ErrRecordNotFound
 }
 
 func (rs *RefeshTokenStore) Create(ctx context.Context, token *jwt.Token, uid uint) (*RefreshTokens, error) {
@@ -53,7 +62,7 @@ func (rs *RefeshTokenStore) Create(ctx context.Context, token *jwt.Token, uid ui
 		return nil, fmt.Errorf("Expire date is faild! Error : %v\n", err)
 	}
 	RefreshToken := RefreshTokens{
-		HashedToken: string(hash_refresh_token),
+		HashedToken: hash_refresh_token,
 		UserId:      uid,
 		ExpiresAt:   expire_date.Time,
 	}

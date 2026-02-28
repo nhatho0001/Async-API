@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -129,4 +130,82 @@ func (a *ServerAPI) SignUp() http.Handler {
 		json.NewEncoder(w).Encode(user)
 	})
 
+}
+
+type RefreshTokenResponse struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+func (r *RefreshTokenResponse) ValidateValue() bool {
+	if r.RefreshToken == "" {
+		return false
+	}
+	return true
+}
+
+func (s *ServerAPI) RefreshTokenAccess() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		req, err := Decode[*RefreshTokenResponse](r)
+		if err != nil {
+			http.Error(w, "Decode request is fiald!", http.StatusInternalServerError)
+			return
+		}
+
+		refreshd_token, err := s.jwtManage.Parse(req.RefreshToken)
+		if err != nil {
+			http.Error(w, "Parse Token is Faild!", http.StatusInternalServerError)
+			return
+		}
+
+		uid, err := refreshd_token.Claims.GetSubject()
+		if err != nil {
+			slog.Error("Error : %v", err)
+			http.Error(w, "Token error!", http.StatusInternalServerError)
+			return
+		}
+		uint_uid, err := strconv.ParseUint(uid, 10, 64)
+		if err != nil {
+			slog.Info("Data Uid is not Parse to uint")
+			http.Error(w, "Token error!", http.StatusInternalServerError)
+			return
+		}
+
+		expire_time, err := refreshd_token.Claims.GetExpirationTime()
+		if err != nil {
+			slog.Error("Error : %v", err)
+			http.Error(w, "Token error!", http.StatusInternalServerError)
+			return
+		}
+		currentTime := time.Now()
+		if currentTime.After(expire_time.Time) {
+			http.Error(w, "Forbiden", http.StatusForbidden)
+			return
+		}
+		if _, err := s.RefreshTokenStore.ByTokenAndUid(r.Context(), uint(uint_uid), refreshd_token); err != nil {
+			slog.Info("Refresh Token or User is not match")
+			http.Error(w, "Forbiden", http.StatusForbidden)
+			return
+		}
+		if _, err := s.RefreshTokenStore.DeleteUserToken(r.Context(), uint(uint_uid)); err != nil {
+			slog.Info("Delete Token is faild!")
+			http.Error(w, "Server Error", http.StatusInternalServerError)
+			return
+		}
+
+		new_pair_token, err := s.jwtManage.GenerateJWT(uid)
+		if err != nil {
+			slog.Info("Create new token faild!")
+			http.Error(w, "Server Error", http.StatusInternalServerError)
+			return
+		}
+
+		if _, err := s.RefreshTokenStore.Create(r.Context(), new_pair_token.RefreshToken, uint(uint_uid)); err != nil {
+			slog.Info("Store Token is Faild!")
+			http.Error(w, "Server Error", http.StatusInternalServerError)
+			return
+		}
+
+		Encoding(new_pair_token, w, http.StatusOK)
+
+	})
 }

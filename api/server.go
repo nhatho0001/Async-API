@@ -38,6 +38,7 @@ func (s *ServerAPI) Start(ctx context.Context) error {
 	mux.Handle("GET /ping", authen(s.ping("Hello World!")))
 	mux.Handle("POST /sign-up", s.SignUp())
 	mux.Handle("POST /sign-in", s.SignIn())
+	mux.Handle("POST /refersh-token", s.RefreshTokenAccess())
 	server := http.Server{
 		Addr:           net.JoinHostPort(s.cfg.HOST, s.cfg.PORT),
 		Handler:        mux,
