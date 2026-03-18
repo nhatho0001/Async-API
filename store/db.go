@@ -44,12 +44,25 @@ type Reports struct {
 }
 
 func ConnectDB(cfg *config.Config) (*gorm.DB, error) {
-	db, err := gorm.Open(postgres.Open(cfg.DataBaseURl()), &gorm.Config{})
-	db.AutoMigrate(&User{}, &RefreshTokens{}, &Reports{})
-	// CreateForeignKey(db)
+	var db *gorm.DB
+	var err error
+
+	for i := 0; i < 5; i++ {
+		db, err = gorm.Open(postgres.Open(cfg.DataBaseURl()), &gorm.Config{})
+		if err == nil {
+			break
+		}
+		fmt.Printf("Cannot connect to DataBase (attempt %d/5). Retrying in 5s...\n", i+1)
+		time.Sleep(5 * time.Second)
+	}
+
 	if err != nil {
 		fmt.Printf("Error connect to DataBase \n *Error : %v \n", err)
 		return nil, err
 	}
+
+	db.AutoMigrate(&User{}, &RefreshTokens{}, &Reports{})
+	// CreateForeignKey(db)
+
 	return db, nil
 }
